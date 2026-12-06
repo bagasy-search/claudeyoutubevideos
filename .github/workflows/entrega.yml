@@ -4,7 +4,7 @@ jobs:
   enc:
     runs-on: ubuntu-latest
     permissions: { contents: write }
-    strategy: { fail-fast: false, matrix: { s: [pf03, adc06, ldi04, md06] } }
+    strategy: { fail-fast: false, matrix: { s: [pf03] } }
     steps:
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - env: { GH_TOKEN: "${{ github.token }}" }
@@ -16,7 +16,7 @@ jobs:
           ffmpeg -v error -y -i $S.mp4 -map 0:v -map 0:a \
             -vf "scale=out_range=limited:out_color_matrix=bt709,format=yuv420p" \
             -color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709 \
-            -c:v libx264 -preset faster -crf 20 -maxrate 5M -bufsize 10M -g 60 -keyint_min 60 -sc_threshold 0 \
+            -c:v libx264 -preset faster -crf 20 -maxrate 5M -bufsize 10M -force_key_frames "expr:gte(t,n_forced*2)" -sc_threshold 0 \
             $AF -c:a aac -b:a 192k -ar 48000 -movflags +faststart ${S}_entrega.mp4
           ffprobe -v error -select_streams v:0 -show_entries stream=pix_fmt,color_range,color_space -of csv=p=0 ${S}_entrega.mp4
           gh release upload $S -R ${{ github.repository }} ${S}_entrega.mp4 --clobber
