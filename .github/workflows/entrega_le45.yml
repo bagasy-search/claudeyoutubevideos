@@ -1,0 +1,23 @@
+name: entrega-le45
+on: push
+jobs:
+  enc:
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    strategy: { fail-fast: false, matrix: { s: [le04, le05] } }
+    steps:
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          S=${{ matrix.s }}
+          gh release download $S -R ${{ github.repository }} -p $S.mp4
+          CH=$(ffprobe -v error -select_streams a:0 -show_entries stream=channels -of csv=p=0 $S.mp4)
+          if [ "$CH" = "1" ]; then AF='-af pan=stereo|c0=c0|c1=c0'; else AF=''; fi
+          ffmpeg -v warning -y -fflags +genpts -i $S.mp4 -map 0:v -map 0:a \
+            -vf "scale=out_range=limited:out_color_matrix=bt709,format=yuv420p" \
+            -color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709 \
+            -c:v libx264 -preset faster -crf 20 -maxrate 5M -bufsize 10M -g 48 -keyint_min 48 -sc_threshold 0 -x264-params open-gop=0 -fps_mode cfr -r 24 \
+            $AF -c:a aac -b:a 192k -ar 48000 -movflags +faststart ${S}_entrega.mp4
+          ffprobe -v error -select_streams v:0 -show_entries stream=pix_fmt,color_range,color_space -of csv=p=0 ${S}_entrega.mp4
+          gh release upload $S -R ${{ github.repository }} ${S}_entrega.mp4 --clobber
+          ffprobe -v error -select_streams v:0 -skip_frame nokey -show_entries frame=pts_time -of csv=p=0 ${S}_entrega.mp4 | tr -d ',' | awk 'NR>1 && $1-p>2.1{print "GAP",p,$1} {p=$1}' | head
