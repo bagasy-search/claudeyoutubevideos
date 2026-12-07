@@ -1,0 +1,37 @@
+# Plantilla común de entrega + remezcla (06-dic, La Prueba + Flores). Reemplazar gp01 y grandma-gp01-ent. Va con remix.py.
+# ⚠ El mix.wav se saca con aresample async + apad hasta el largo del VIDEO: el mp4 del concat trae micro-huecos de ~27 ms por escena y sin eso el audio queda 0,5-0,7 s corto (labios corridos al final).
+name: entrega-gp01
+on: push
+jobs:
+  enc:
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg jq
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          S=gp01; REL=grandma-gp01-ent
+          gh release download $REL -R ${{ github.repository }} -p $S.mp4
+          pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip install -q demucs soundfile numpy
+          VD=$(ffprobe -v error -select_streams v:0 -show_entries stream=duration -of csv=p=0 $S.mp4)
+          ffmpeg -v error -i $S.mp4 -vn -af "aresample=44100:async=1000:min_hard_comp=0.01:first_pts=0,apad" -t $VD -ac 2 -ar 44100 mix.wav
+          echo "video $VD audio $(ffprobe -v error -show_entries format=duration -of csv=p=0 mix.wav)"
+          python3 -m demucs --two-stems=vocals -n htdemucs -d cpu -j 4 --segment 7 -o sep mix.wav > demucs.log 2>&1
+          python3 remix.py
+          ffmpeg -v error -y -i $S.mp4 -i remix.wav -map 0:v -map 1:a -c:v copy -c:a flac -strict -2 -ar 48000 tmp.mkv
+          M=$(ffmpeg -hide_banner -i tmp.mkv -vn -af loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json -f null - 2>&1 | sed -n '/^{/,/^}/p')
+          echo "$M"
+          II=$(echo "$M" | jq -r .input_i); TP=$(echo "$M" | jq -r .input_tp); LR=$(echo "$M" | jq -r .input_lra); TH=$(echo "$M" | jq -r .input_thresh); OF=$(echo "$M" | jq -r .target_offset)
+          CH=$(ffprobe -v error -select_streams a:0 -show_entries stream=channels -of csv=p=0 tmp.mkv)
+          if [ "$CH" = "1" ]; then PAN='pan=stereo|c0=c0|c1=c0,'; else PAN=''; fi
+          ffmpeg -v warning -y -fflags +genpts -i tmp.mkv -map 0:v -map 0:a \
+            -vf "scale=out_range=limited:out_color_matrix=bt709,format=yuv420p" \
+            -color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709 \
+            -c:v libx264 -preset faster -crf 20 -maxrate 5M -bufsize 10M -g 48 -keyint_min 48 -sc_threshold 0 -x264-params open-gop=0 -fps_mode cfr -r 24 \
+            -af "${PAN}loudnorm=I=-16:TP=-1.5:LRA=11:measured_I=$II:measured_TP=$TP:measured_LRA=$LR:measured_thresh=$TH:offset=$OF:linear=true,aresample=48000" \
+            -c:a aac -b:a 192k -ar 48000 -movflags +faststart ${S}_entrega.mp4
+          ffprobe -v error -select_streams v:0 -show_entries stream=pix_fmt,color_range,color_space -of csv=p=0 ${S}_entrega.mp4
+          ffmpeg -hide_banner -i ${S}_entrega.mp4 -vn -af ebur128 -f null - 2>&1 | grep -A2 "Integrated" | head -3
+          gh release upload $REL -R ${{ github.repository }} ${S}_entrega.mp4 --clobber
