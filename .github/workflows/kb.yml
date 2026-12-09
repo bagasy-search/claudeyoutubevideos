@@ -1,0 +1,31 @@
+# kb (09-dic-2026, Las Hijas de Don Refugio): clips de imagen fija con zoom suave (Ken Burns) en el farm, nunca en la PC. lista.json: [[img, dest_name, zoom_in, x, y], ...]
+name: kb
+on:
+  push:
+    branches: ['kb-*']
+permissions: { contents: write }
+env: { GH_TOKEN: "${{ github.token }}" }
+jobs:
+  kb:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: for n in 1 2 3 4; do sudo timeout -k 5 120 apt-get update -qq; sudo timeout -k 5 150 apt-get install -y -qq ffmpeg && break; done
+      - run: |
+          mkdir -p out
+          python3 - <<'P'
+          import json, subprocess
+          from concurrent.futures import ThreadPoolExecutor
+          L = json.load(open("lista.json"))
+          def uno(x):
+              im, d, zin, xx, yy = x
+              z = "min(1.0+0.0005*on,1.12)" if zin else "max(1.12-0.0005*on,1.0)"
+              vf = f"scale=2560:1440,zoompan=z='{z}':x='{xx}':y='{yy}':d=240:s=1280x720:fps=24,format=yuv420p"
+              return subprocess.run(["ffmpeg", "-v", "error", "-y", "-loop", "1", "-i", f"img/{im}", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-vf", vf, "-t", "10", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-shortest", f"out/{d}"]).returncode
+          with ThreadPoolExecutor(4) as ex: r = list(ex.map(uno, L))
+          print("kb", r.count(0), "de", len(L))
+          P
+          cd out && zip -q -0 ../kb.zip *.mp4
+      - run: |
+          T=$(git rev-parse --abbrev-ref HEAD); gh release create "$T" -R "$GITHUB_REPOSITORY" --title "$T" --notes kb kb.zip || gh release upload "$T" kb.zip -R "$GITHUB_REPOSITORY" --clobber
