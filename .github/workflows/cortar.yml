@@ -1,0 +1,16 @@
+name: cortar
+on: { push: { branches: ['cortar-*'] } }
+permissions: { contents: write }
+jobs:
+  c:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          command -v ffmpeg || { sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg; }
+          mkdir in out; for n in 1 2 3; do gh release download "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" -p '*.mp4' -D in --clobber && break; sleep 10; done
+          while IFS=$'\t' read -r f a d id; do ffmpeg -nostdin -v error -y -ss "$a" -i "in/$f" -t "$d" -c:v libx264 -preset veryfast -crf 16 -pix_fmt yuv420p -r 24 -c:a aac -b:a 192k "out/$id.mp4"; done < cortes.tsv
+          test "$(ls out | wc -l)" = "$(wc -l < cortes.tsv)"; tar cf clips.tar -C out .
+          gh release upload "$GITHUB_REF_NAME" clips.tar -R "$GITHUB_REPOSITORY" --clobber
