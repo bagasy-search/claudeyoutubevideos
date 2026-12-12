@@ -1,0 +1,41 @@
+# Fábrica de novelas (11-dic-2026): arma la ENTREGA en el farm con los clips de Muse enteros, su propio sonido y −16 LUFS (unir.py), igual que Alas 1. Sin música.
+# La empuja fabrica/farm_unir.sh en una rama fabunir-*. params.json: {"slug","clips" (release con clips/*.mp4 + musica/*.mp3)}
+name: fab_unir
+on:
+  push:
+    branches: ['fabunir-*']
+permissions: { contents: write }
+env: { GH_TOKEN: "${{ github.token }}" }
+jobs:
+  norm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy: { matrix: { k: [0, 1, 2, 3, 4, 5, 6, 7] } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: for n in 1 2 3 4; do sudo timeout -k 5 120 apt-get update -qq; sudo timeout -k 5 150 apt-get install -y -qq ffmpeg && break; done; pip install -q numpy
+      - run: |
+          REL=$(python3 -c "import json;print(json.load(open('params.json'))['clips'])"); mkdir -p clips
+          IDS=$(python3 -c "
+          import json;O=json.load(open('orden.json'));N=8;k=${{ matrix.k }};print(' '.join(x['id']+'.mp4' for x in O[k*(len(O)+N-1)//N:(k+1)*(len(O)+N-1)//N]))")
+          P=""; for i in $IDS; do P="$P -p $i"; done
+          for n in 1 2 3 4 5; do timeout -k 5 900 gh release download "$REL" -R "$GITHUB_REPOSITORY" $P -D clips --clobber && break; sleep $((n*10)); done
+          python3 unir.py norm ${{ matrix.k }} 8
+      - uses: actions/upload-artifact@v4
+        with: { name: "parte-${{ matrix.k }}", path: "parte_*.mov\ndur_*.json", retention-days: 1, compression-level: 0 }
+  fin:
+    needs: norm
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: for n in 1 2 3 4; do sudo timeout -k 5 120 apt-get update -qq; sudo timeout -k 5 150 apt-get install -y -qq ffmpeg && break; done; pip install -q numpy
+      - uses: actions/download-artifact@v4
+        with: { pattern: "parte-*", merge-multiple: true }
+      - run: |
+          P() { python3 -c "import json;print(json.load(open('params.json'))['$1'])"; }; S=$(P slug)
+          python3 unir.py fin
+          ffmpeg -v error -y -i m.mp4 -vn -ac 1 -ar 16000 -b:a 48k m16k.mp3
+          cp m.mp4 "$S.mp4"; sha256sum "$S.mp4" > "$S.sha256"; cp clips_dur.json "${S}_clips_dur.json"; cp m16k.mp3 "${S}_16k.mp3"
+          gh release view "maestro-$S" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "maestro-$S" -R "$GITHUB_REPOSITORY" --title "maestro-$S" --notes "maestro de la fábrica"
+          for n in 1 2 3 4 5; do gh release upload "maestro-$S" "$S.mp4" "${S}_clips_dur.json" "${S}_16k.mp3" "$S.sha256" -R "$GITHUB_REPOSITORY" --clobber && break; sleep $((n*10)); done
