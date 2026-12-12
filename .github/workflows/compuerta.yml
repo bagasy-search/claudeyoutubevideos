@@ -1,0 +1,172 @@
+# Compuerta de subida de novelas (06-dic-2026) — la empuja kit/novela_tv/compuerta_subida.sh en una rama huérfana compuerta-*.
+# params.json: {"slug","mp4","release","sha256","out"}; en la rama: edl.json, check_entrega.mjs, compuerta_farm.py, boca_voz.py
+# Job «medir»: baja el mp4, verifica el sha256, saca el audio para Groq (lo sube primero), mide duraciones/huecos/negro/congelado/volumen + check_entrega.
+# Job «caras»: espera captions.json (Groq lo corre la PC con el audio de «medir») → boca contra voz + hojas de cada plano.
+name: compuerta
+on:
+  push:
+    branches: ['compuerta-*']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  medir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: ffmpeg
+        timeout-minutes: 10
+        run: |
+          for n in 1 2 3; do curl -sfL --max-time 150 -o ff.tar.xz https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz && xz -t ff.tar.xz && break; rm -f ff.tar.xz; sleep $((n*5)); done
+          if [ -s ff.tar.xz ]; then mkdir ffx && tar xf ff.tar.xz -C ffx --strip-components=1 && sudo cp ffx/bin/ffmpeg ffx/bin/ffprobe /usr/local/bin/; else sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; fi
+      - name: bajar y verificar
+        run: |
+          P() { python3 -c "import json;print(json.load(open('params.json'))['$1'])"; }
+          M=$(P mp4); for n in 1 2 3 4 5; do gh release download "$(P release)" -R "$GITHUB_REPOSITORY" -p "$M" -D . --clobber && break; sleep $((n*10)); done
+          mv "$M" cap.mp4; echo "$(P sha256)  cap.mp4" | sha256sum -c - || { echo "sha256 distinto: el mp4 del release no es el de la PC" > sha_mal.txt; }
+      - name: audio para Groq
+        run: |
+          OUT=$(python3 -c "import json;print(json.load(open('params.json'))['out'])"); S=$(python3 -c "import json;print(json.load(open('params.json'))['slug'])")
+          python3 compuerta_farm.py audio cap.mp4 "audio_$S.mp3"
+          for n in 1 2 3 4 5; do gh release upload "$OUT" "audio_$S.mp3" -R "$GITHUB_REPOSITORY" --clobber && break; sleep $((n*10)); done
+      - name: medir
+        run: |
+          S=$(python3 -c "import json;print(json.load(open('params.json'))['slug'])"); mkdir -p res
+          FUNDIDOS=$(python3 -c "import json;print(json.load(open('params.json')).get('fundidos',''))") python3 compuerta_farm.py medir cap.mp4 edl.json res/medir.json || true
+          rc=0; node check_entrega.mjs cap.mp4 > res/check_entrega.txt 2>&1 || rc=$?; echo $rc > res/check_entrega.rc
+          [ -f sha_mal.txt ] && cp sha_mal.txt res/ || true
+          cat res/check_entrega.txt
+          tar czf "medir_$S.tgz" res
+      - name: subir
+        if: always()
+        run: |
+          OUT=$(python3 -c "import json;print(json.load(open('params.json'))['out'])"); S=$(python3 -c "import json;print(json.load(open('params.json'))['slug'])")
+          test -s "medir_$S.tgz" || { mkdir -p res; echo '{"fallos":["el job medir del farm falló (mirar gh run list -w compuerta)"],"avisos":[],"datos":{}}' > res/medir.json; tar czf "medir_$S.tgz" res; }
+          for n in 1 2 3 4 5; do gh release upload "$OUT" "medir_$S.tgz" -R "$GITHUB_REPOSITORY" --clobber && break; sleep $((n*15)); done
+  partes:   # 08-dic: boca y gente repartidas en 8 runners (antes una detrás de otra: 23 min en un capítulo de 1 h)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env: { GH_TOKEN: "${{ github.token }}" }
+    strategy: { fail-fast: false, matrix: { que: [boca, gente], k: [0, 1, 2, 3] } }
+    steps:
+      - uses: actions/checkout@v4
+      - name: ffmpeg y mediapipe
+        timeout-minutes: 15
+        run: |
+          for n in 1 2 3; do curl -sfL --max-time 150 -o ff.tar.xz https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz && xz -t ff.tar.xz && break; rm -f ff.tar.xz; sleep $((n*5)); done
+          if [ -s ff.tar.xz ]; then mkdir ffx && tar xf ff.tar.xz -C ffx --strip-components=1 && sudo cp ffx/bin/ffmpeg ffx/bin/ffprobe /usr/local/bin/; else sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; fi
+          sudo apt-get install -y -qq libgles2 libegl1 libgl1 fonts-dejavu-core >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq libgles2 libegl1 libgl1 fonts-dejavu-core)
+          pip install -q "mediapipe>=0.10.30,<0.11" numpy pillow
+          for n in 1 2 3; do curl -sfL -o face_landmarker.task https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task && break; sleep 5; done
+          for n in 1 2 3; do curl -sfL -o efficientdet_lite2.tflite https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite2/float32/1/efficientdet_lite2.tflite && break; sleep 5; done
+      - name: bajar el capítulo
+        run: |
+          P() { python3 -c "import json;print(json.load(open('params.json'))['$1'])"; }
+          M=$(P mp4); for n in 1 2 3 4 5; do gh release download "$(P release)" -R "$GITHUB_REPOSITORY" -p "$M" -D . --clobber && break; sleep $((n*10)); done
+          mv "$M" cap.mp4; echo "$(P sha256)  cap.mp4" | sha256sum -c -
+      - name: esperar captions de Groq (la PC)
+        timeout-minutes: 40
+        run: |
+          OUT=$(python3 -c "import json;print(json.load(open('params.json'))['out'])"); S=$(python3 -c "import json;print(json.load(open('params.json'))['slug'])")
+          for m in $(seq 1 150); do
+            gh release download "$OUT" -R "$GITHUB_REPOSITORY" -p "captions_$S.json" -D . --clobber 2>/dev/null && test -s "captions_$S.json" && break
+            sleep 15
+          done
+          test -s "captions_$S.json" && mkdir -p cap && cp "captions_$S.json" cap/captions.json
+      - name: medir esta parte
+        run: |
+          if [ "${{ matrix.que }}" = boca ]; then BOCA_PARTE=${{ matrix.k }}/4 python3 boca_voz.py medir cap.mp4 cap/captions.json edl.json sal
+          else GENTE_PARTE=${{ matrix.k }}/4 python3 gente_farm.py cap.mp4 edl.json mapa.json imgs sal; fi
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ matrix.que }}-${{ matrix.k }}", path: sal, retention-days: 1 }
+  planos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: ffmpeg y mediapipe
+        timeout-minutes: 15
+        run: |
+          for n in 1 2 3; do curl -sfL --max-time 150 -o ff.tar.xz https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz && xz -t ff.tar.xz && break; rm -f ff.tar.xz; sleep $((n*5)); done
+          if [ -s ff.tar.xz ]; then mkdir ffx && tar xf ff.tar.xz -C ffx --strip-components=1 && sudo cp ffx/bin/ffmpeg ffx/bin/ffprobe /usr/local/bin/; else sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; fi
+          sudo apt-get install -y -qq libgles2 libegl1 libgl1 fonts-dejavu-core >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq libgles2 libegl1 libgl1 fonts-dejavu-core)
+          pip install -q "mediapipe>=0.10.30,<0.11" numpy pillow
+          for n in 1 2 3; do curl -sfL -o face_landmarker.task https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task && break; sleep 5; done
+          for n in 1 2 3; do curl -sfL -o efficientdet_lite2.tflite https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite2/float32/1/efficientdet_lite2.tflite && break; sleep 5; done
+      - name: bajar el capítulo
+        run: |
+          P() { python3 -c "import json;print(json.load(open('params.json'))['$1'])"; }
+          M=$(P mp4); for n in 1 2 3 4 5; do gh release download "$(P release)" -R "$GITHUB_REPOSITORY" -p "$M" -D . --clobber && break; sleep $((n*10)); done
+          mv "$M" cap.mp4; echo "$(P sha256)  cap.mp4" | sha256sum -c -
+      - name: esperar captions de Groq (la PC)
+        timeout-minutes: 40
+        run: |
+          OUT=$(python3 -c "import json;print(json.load(open('params.json'))['out'])"); S=$(python3 -c "import json;print(json.load(open('params.json'))['slug'])")
+          for m in $(seq 1 150); do
+            gh release download "$OUT" -R "$GITHUB_REPOSITORY" -p "captions_$S.json" -D . --clobber 2>/dev/null && test -s "captions_$S.json" && break
+            sleep 15
+          done
+          test -s "captions_$S.json" && mkdir -p cap && cp "captions_$S.json" cap/captions.json
+      - name: hojas de planos
+        run: |
+          S=$(python3 -c "import json;print(json.load(open('params.json'))['slug'])")
+          python3 compuerta_farm.py hojas cap.mp4 edl.json "captions_$S.json" sal
+      - uses: actions/upload-artifact@v4
+        with: { name: hojas, path: sal, retention-days: 1 }
+  caras:
+    needs: [partes, planos]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: ffmpeg y mediapipe
+        timeout-minutes: 15
+        run: |
+          for n in 1 2 3; do curl -sfL --max-time 150 -o ff.tar.xz https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz && xz -t ff.tar.xz && break; rm -f ff.tar.xz; sleep $((n*5)); done
+          if [ -s ff.tar.xz ]; then mkdir ffx && tar xf ff.tar.xz -C ffx --strip-components=1 && sudo cp ffx/bin/ffmpeg ffx/bin/ffprobe /usr/local/bin/; else sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; fi
+          sudo apt-get install -y -qq libgles2 libegl1 libgl1 fonts-dejavu-core >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq libgles2 libegl1 libgl1 fonts-dejavu-core)
+          pip install -q "mediapipe>=0.10.30,<0.11" numpy pillow
+          for n in 1 2 3; do curl -sfL -o face_landmarker.task https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task && break; sleep 5; done
+          for n in 1 2 3; do curl -sfL -o efficientdet_lite2.tflite https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite2/float32/1/efficientdet_lite2.tflite && break; sleep 5; done
+      - name: bajar el capítulo
+        run: |
+          P() { python3 -c "import json;print(json.load(open('params.json'))['$1'])"; }
+          M=$(P mp4); for n in 1 2 3 4 5; do gh release download "$(P release)" -R "$GITHUB_REPOSITORY" -p "$M" -D . --clobber && break; sleep $((n*10)); done
+          mv "$M" cap.mp4; echo "$(P sha256)  cap.mp4" | sha256sum -c -
+      - name: esperar captions de Groq (la PC)
+        timeout-minutes: 40
+        run: |
+          OUT=$(python3 -c "import json;print(json.load(open('params.json'))['out'])"); S=$(python3 -c "import json;print(json.load(open('params.json'))['slug'])")
+          for m in $(seq 1 150); do
+            gh release download "$OUT" -R "$GITHUB_REPOSITORY" -p "captions_$S.json" -D . --clobber 2>/dev/null && test -s "captions_$S.json" && break
+            sleep 15
+          done
+          test -s "captions_$S.json" && mkdir -p cap && cp "captions_$S.json" cap/captions.json
+      - uses: actions/download-artifact@v4
+        with: { path: partes }
+      - name: juntar, juzgar y hojas de boca
+        run: |
+          S=$(python3 -c "import json;print(json.load(open('params.json'))['slug'])"); mkdir -p res
+          python3 juntar_partes.py partes 4 res
+          if [ -s res/boca/caras.json.gz ]; then python3 boca_voz.py juzgar res/boca; python3 boca_voz.py hojas cap.mp4 res/boca; fi
+          [ -s res/gente/gente.json ] || echo "gente_farm falló" > res/gente_FALLO.txt
+          if [ -d partes/hojas ]; then cp -r partes/hojas res/hojas; fi
+          tar czf "caras_$S.tgz" res
+      - name: subir
+        if: always()
+        run: |
+          OUT=$(python3 -c "import json;print(json.load(open('params.json'))['out'])"); S=$(python3 -c "import json;print(json.load(open('params.json'))['slug'])")
+          test -s "caras_$S.tgz" || { mkdir -p res; echo "el job caras del farm falló" > res/FALLO.txt; tar czf "caras_$S.tgz" res; }
+          for n in 1 2 3 4 5; do gh release upload "$OUT" "caras_$S.tgz" -R "$GITHUB_REPOSITORY" --clobber && break; sleep $((n*15)); done
+  limpiar:
+    needs: [medir, partes, planos, caras]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: git push origin --delete "$GITHUB_REF_NAME" || true
