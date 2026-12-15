@@ -1,0 +1,112 @@
+# fab_control — BORRADOR 15-dic (sin sellar): los controles posteriores al unir que armar_controlar.py corre hoy en la PC, en el farm.
+# La empuja fabrica/control_farm.py en una rama fabctl-*. params.json: {"slug","clips" (release fabclips-*),"maestro" (release maestro-*),"rama"}.
+# Orden igual a la PC: audio_limpio --igual sobre el maestro → con ese mp4: fondo, golpes, sincronia, destellos y sincronia_todos (repartido en 8).
+# junta corre siempre: si un runner falla o falta un clip, ese control sale «VEREDICTO FALLA» en resultado.json.
+name: fab_control
+on:
+  push:
+    branches: ['fabctl-*']
+permissions: { contents: write }
+env:
+  GH_TOKEN: "${{ github.token }}"
+  FF: https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-linux64-gpl-8.1.tar.xz
+jobs:
+  limpio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: ffmpeg 8.1 (como la PC) y numpy 2.4.6
+        run: |
+          for n in 1 2 3; do curl -fsSL "$FF" -o ff.tar.xz && break; sleep $((n*10)); done
+          if tar xf ff.tar.xz; then sudo cp ffmpeg-*/bin/ffmpeg ffmpeg-*/bin/ffprobe /usr/local/bin/; else for n in 1 2 3; do sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg && break; done; echo "::warning::ffmpeg de apt (no 8.1)"; fi
+          ffmpeg -version | head -1; pip install -q numpy==2.4.6
+      - name: entradas (maestro del unir + clips del release)
+        run: |
+          P() { python3 -c "import json;print(json.load(open('params.json'))['$1'])"; }; S=$(P slug); W=w/$S; mkdir -p $W/entrega $W/prod/clips
+          cp clips_dur.json $W/entrega/${S}_clips_dur.json
+          for n in 1 2 3 4 5; do gh release download "$(P maestro)" -R "$GITHUB_REPOSITORY" -p "$S.mp4" -p "$S.sha256" -D $W/entrega --clobber && break; sleep $((n*10)); done
+          (cd $W/entrega && sha256sum -c $S.sha256 && mv $S.mp4 ${S}_entrega.mp4) || { echo "::error::maestro no coincide con su sha"; exit 7; }
+          gh release view "$(P clips)" -R "$GITHUB_REPOSITORY" --json assets > assets.json
+          python3 control_farm.py bajar todos
+      - run: python3 control_farm.py limpio
+      - uses: actions/upload-artifact@v4
+        with: { name: res-limpio, path: res/, retention-days: 2 }
+      - name: mp4 limpio para los demás runners
+        run: |
+          S=$(python3 -c "import json;print(json.load(open('params.json'))['slug'])")
+          python3 -c "import json,sys;sys.exit(json.load(open('res/limpio.json'))['rc'])" && mkdir -p ml && mv w/$S/entrega/${S}_entrega.mp4 ml/
+      - uses: actions/upload-artifact@v4
+        with: { name: mlimpio, path: ml/, retention-days: 1, compression-level: 0, if-no-files-found: error }
+  subir:   # el mp4 limpio al release fabctl-<slug> (la PC lo baja y verifica el sha, como entregar() con el maestro)
+    needs: limpio
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: mlimpio, path: ml }
+      - run: |
+          S=$(python3 -c "import json;print(json.load(open('params.json'))['slug'])"); cp ml/${S}_entrega.mp4 ${S}_limpio.mp4
+          gh release view "fabctl-$S" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "fabctl-$S" -R "$GITHUB_REPOSITORY" --title "fabctl-$S" --notes "controles del farm (borrador)"
+          ok=0; for n in 1 2 3 4 5; do gh release upload "fabctl-$S" ${S}_limpio.mp4 -R "$GITHUB_REPOSITORY" --clobber && { ok=1; break; }; sleep $((n*20)); done; [ $ok = 1 ]
+  chicos:   # fondo, golpes, sincronia (9 puntos)
+    needs: limpio
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps: &pasos_medir
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: ffmpeg 8.1 (como la PC) y numpy 2.4.6
+        run: |
+          for n in 1 2 3; do curl -fsSL "$FF" -o ff.tar.xz && break; sleep $((n*10)); done
+          if tar xf ff.tar.xz; then sudo cp ffmpeg-*/bin/ffmpeg ffmpeg-*/bin/ffprobe /usr/local/bin/; else for n in 1 2 3; do sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg && break; done; echo "::warning::ffmpeg de apt (no 8.1)"; fi
+          ffmpeg -version | head -1; pip install -q numpy==2.4.6
+      - uses: actions/download-artifact@v4
+        with: { name: mlimpio, path: ml }
+      - name: entradas
+        run: |
+          P() { python3 -c "import json;print(json.load(open('params.json'))['$1'])"; }; S=$(P slug); W=w/$S; mkdir -p $W/entrega $W/prod/clips
+          cp clips_dur.json $W/entrega/${S}_clips_dur.json; mv ml/${S}_entrega.mp4 $W/entrega/
+          gh release view "$(P clips)" -R "$GITHUB_REPOSITORY" --json assets > assets.json
+          case "$TAREA" in destellos) ;; parte) python3 control_farm.py bajar parte $K 8;; *) python3 control_farm.py bajar todos;; esac
+        env: { TAREA: "${{ github.job }}", K: "${{ matrix.k }}" }
+      - run: if [ "$TAREA" = parte ]; then python3 control_farm.py parte $K 8; else python3 control_farm.py $TAREA; fi
+        env: { TAREA: "${{ github.job }}", K: "${{ matrix.k }}" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "res-${{ github.job }}${{ matrix.k }}", path: res/, retention-days: 2, if-no-files-found: ignore }
+  destellos:
+    needs: limpio
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps: *pasos_medir
+  parte:   # sincronia_todos.py repartido: 8 runners con un tramo de clips cada uno
+    needs: limpio
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy: { fail-fast: false, matrix: { k: [0, 1, 2, 3, 4, 5, 6, 7] } }
+    steps: *pasos_medir
+  junta:
+    needs: [limpio, subir, chicos, destellos, parte]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q numpy==2.4.6
+      - uses: actions/download-artifact@v4
+        with: { pattern: "res-*", path: res, merge-multiple: true }
+        continue-on-error: true
+      - run: |
+          S=$(python3 -c "import json;print(json.load(open('params.json'))['slug'])"); mkdir -p w/$S/entrega; cp clips_dur.json w/$S/entrega/${S}_clips_dur.json
+          python3 control_farm.py junta 8
+          [ "${{ needs.subir.result }}" = success ] || python3 -c "import json;r=json.load(open('resultado.json'));r['mp4_sha256']=None;r['subir']='${{ needs.subir.result }}';json.dump(r,open('resultado.json','w'),ensure_ascii=False,indent=1)"
+          R=$(python3 -c "import json;print(json.load(open('params.json'))['rama'])"); cp resultado.json "resultado_$R.json"
+          gh release view "fabctl-$S" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "fabctl-$S" -R "$GITHUB_REPOSITORY" --title "fabctl-$S" --notes "controles del farm (borrador)"
+          ok=0; for n in 1 2 3 4 5; do gh release upload "fabctl-$S" "resultado_$R.json" -R "$GITHUB_REPOSITORY" --clobber && { ok=1; break; }; sleep $((n*10)); done; [ $ok = 1 ]
