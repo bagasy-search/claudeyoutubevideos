@@ -1,0 +1,24 @@
+# 15-dic (a-medias): reemplaza UN cuadro suelto por el anterior, video recodificado con los mismos parámetros de entregar.yml, audio copiado.
+name: cuadro_suelto_bp
+on:
+  push:
+    branches: ['cuadrobp-*']
+permissions: { contents: write }
+env: { GH_TOKEN: "${{ github.token }}" }
+jobs:
+  arreglar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy: { matrix: { x: ["bp03 31165", "bp04 24934"] } }
+    steps:
+      - run: for n in 1 2 3 4; do sudo timeout -k 5 120 apt-get update -qq; sudo timeout -k 5 150 apt-get install -y -qq ffmpeg && break; done
+      - run: |
+          set -- ${{ matrix.x }}; S=$1; F=$2
+          for n in 1 2 3 4 5; do timeout -k 5 600 gh release download "$S" -R "$GITHUB_REPOSITORY" -p "${S}_entrega.mp4" -O m.mp4 --clobber && break; sleep $((n*8)); done
+          ffmpeg -v warning -y -i m.mp4 -map 0:v -map 0:a -vf "freezeframes=first=$F:last=$F:replace=$((F-1)),format=yuv420p" \
+            -color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709 \
+            -c:v libx264 -preset faster -crf 20 -maxrate 5M -bufsize 10M -g 48 -keyint_min 48 -sc_threshold 0 -x264-params open-gop=0 \
+            -fps_mode passthrough -video_track_timescale 12288 -c:a copy -movflags +faststart o.mp4
+          ffprobe -v error -show_entries stream=codec_type,duration,nb_frames -of csv=p=0 m.mp4; ffprobe -v error -show_entries stream=codec_type,duration,nb_frames -of csv=p=0 o.mp4
+          mv o.mp4 ${S}_c2_entrega.mp4; sha256sum ${S}_c2_entrega.mp4 > ${S}_c2_entrega.sha256
+          gh release upload "$S" ${S}_c2_entrega.mp4 ${S}_c2_entrega.sha256 -R "$GITHUB_REPOSITORY" --clobber
