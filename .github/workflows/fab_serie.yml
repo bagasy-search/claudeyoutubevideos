@@ -1,0 +1,62 @@
+# Novela estilo «serie» (15-dic-2026): cada escena (plan.json de charla_lite) se arma en su propia máquina con nov.LOOK y al final se unen.
+# La empuja fabrica/farm/serie.py en una rama fabserie-*. params.json: {"slug","tomas" (release con las tomas sNN__archivo.mp4)}
+name: fab_serie
+on:
+  push:
+    branches: ['fabserie-*']
+permissions: { contents: write }
+env: { GH_TOKEN: "${{ github.token }}" }
+jobs:
+  lista:
+    runs-on: ubuntu-latest
+    outputs: { k: "${{ steps.k.outputs.k }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - id: k
+        run: |
+          K=$(python3 -c "import json; n=len(json.load(open('planes.json'))); print(json.dumps(list(range(n))))")
+          test -n "$K"; echo "k=$K" >> "$GITHUB_OUTPUT"
+  esc:
+    needs: lista
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy: { fail-fast: true, matrix: { k: "${{ fromJson(needs.lista.outputs.k) }}" } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: for n in 1 2 3 4; do sudo timeout -k 5 120 apt-get update -qq; sudo timeout -k 5 150 apt-get install -y -qq ffmpeg && break; done
+      - run: |
+          REL=$(python3 -c "import json;print(json.load(open('params.json'))['tomas'])"); mkdir -p t
+          P=$(python3 -c "import json;print(' '.join('-p '+x for x in json.load(open('planes.json'))[${{ matrix.k }}]['tomas']))")
+          for n in 1 2 3 4 5; do timeout -k 5 900 gh release download "$REL" -R "$GITHUB_REPOSITORY" $P -D t --clobber && break; sleep $((n*10)); done
+          python3 serie_farm.py esc ${{ matrix.k }}
+      - uses: actions/upload-artifact@v4
+        with: { name: "esc-${{ matrix.k }}", path: "esc_*.mov\nesc_*.json", retention-days: 1, compression-level: 0 }
+  fin:
+    needs: esc
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: for n in 1 2 3 4; do sudo timeout -k 5 120 apt-get update -qq; sudo timeout -k 5 150 apt-get install -y -qq ffmpeg && break; done
+      - uses: actions/download-artifact@v4
+        with: { pattern: "esc-*", merge-multiple: true }
+      - run: |
+          S=$(python3 -c "import json;print(json.load(open('params.json'))['slug'])")
+          python3 serie_farm.py fin
+          ffmpeg -v error -y -i m.mp4 -vn -ac 1 -ar 16000 -b:a 48k m16k.mp3
+          cp m.mp4 "$S.mp4"; sha256sum "$S.mp4" > "$S.sha256"; cp clips_dur.json "${S}_clips_dur.json"; cp m16k.mp3 "${S}_16k.mp3"
+          gh release view "maestro-$S" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "maestro-$S" -R "$GITHUB_REPOSITORY" --title "maestro-$S" --notes "maestro serie"
+          SZ=$(stat -c %s "$S.mp4"); echo "mp4 bytes: $SZ"
+          # 17-dic (Rosa 6, 68 min = 2,95 GB): si pasa el tope, se recodifica SOLO el video a un bitrate que entre (mismos cuadros, audio copiado: clips_dur no cambia)
+          TOPE=$(python3 -c "import json;print(int(json.load(open('params.json')).get('tope', 1900000000)))")
+          if [ "$SZ" -gt "$TOPE" ]; then
+            DUR=$(ffprobe -v error -show_entries format=duration -of csv=p=0 m.mp4)
+            VB=$(python3 -c "print(int($TOPE*0.94*8/$DUR - 256000))"); echo "recomprimo: $SZ > $TOPE bytes, video a $VB bps"
+            ffmpeg -v error -y -i m.mp4 -map 0:v:0 -map 0:a:0 -c:v libx264 -preset medium -b:v $VB -maxrate $((VB*3/2)) -bufsize $((VB*2)) -pix_fmt yuv420p -fps_mode passthrough -video_track_timescale 12288 -c:a copy -movflags +faststart m2.mp4
+            NV=$(ffprobe -v error -count_packets -select_streams v:0 -show_entries stream=nb_read_packets -of csv=p=0 m.mp4); NV2=$(ffprobe -v error -count_packets -select_streams v:0 -show_entries stream=nb_read_packets -of csv=p=0 m2.mp4)
+            if [ "$NV" != "$NV2" ]; then echo "::error::la recompresión cambió los cuadros ($NV → $NV2)"; exit 9; fi
+            mv m2.mp4 m.mp4; cp m.mp4 "$S.mp4"; sha256sum "$S.mp4" > "$S.sha256"; SZ=$(stat -c %s "$S.mp4"); echo "RECOMPRIMIDO mp4 bytes: $SZ"
+          fi
+          if [ "$SZ" -gt 2100000000 ]; then echo "::error::maestro de $SZ bytes: pasa el tope de 2 GiB del release"; exit 9; fi
+          ok=0; for n in 1 2 3 4 5; do if gh release upload "maestro-$S" "$S.mp4" "${S}_clips_dur.json" "${S}_16k.mp3" "$S.sha256" -R "$GITHUB_REPOSITORY" --clobber; then ok=1; break; fi; sleep $((n*20)); done
+          if [ "$ok" != 1 ]; then echo "::error::no se pudo subir el maestro al release"; exit 8; fi
