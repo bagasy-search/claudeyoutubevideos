@@ -1,0 +1,1 @@
+[{"esc": "s32", "plan": {"salida": "crudo_s32.mp4", "apertura": {"v": "t/s32__e32_01_2.mp4", "desde": 0.18, "dur": 0.4}, "lineas": [{"v": "t/s32__e32_01_2.mp4", "a": 0.18, "b": 9.45, "quien": "SOFI"}, {"v": "t/s32__e32_02_2.mp4", "a": 0.6, "b": 7.81, "quien": "SOFI"}]}, "tomas": ["s32__e32_01_2.mp4", "s32__e32_02_2.mp4"]}]
