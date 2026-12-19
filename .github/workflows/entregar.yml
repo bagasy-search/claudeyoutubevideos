@@ -1,0 +1,92 @@
+# ENTREGA RÁPIDA (07-dic-2026): misma mezcla (remix.py) y mismo formato que entrega_remezcla.yml, pero la separación de voz va partida en paralelo y el video aparte.
+# La empuja rapida/entregar.sh en una rama huérfana entregar-*. params.json: {"slug","maestro" (release),"mp4","destino" (release)}
+name: entregar
+on:
+  push:
+    branches: ['entregar-*']
+permissions: { contents: write }
+env: { GH_TOKEN: "${{ github.token }}" }
+jobs:
+  prep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs: { partes: "${{ steps.c.outputs.partes }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: for n in 1 2 3 4; do sudo timeout -k 5 120 apt-get update -qq; sudo timeout -k 5 150 apt-get install -y -qq ffmpeg && break; done; pip install -q soundfile numpy
+      - id: c
+        run: |
+          P() { python3 -c "import json;print(json.load(open('params.json'))['$1'])"; }
+          for n in 1 2 3 4 5; do gh release download "$(P maestro)" -R "$GITHUB_REPOSITORY" -p "$(P mp4)" -O m.mp4 --clobber && break; sleep $((n*8)); done
+          VD=$(ffprobe -v error -select_streams v:0 -show_entries stream=duration -of csv=p=0 m.mp4)
+          ffmpeg -v error -i m.mp4 -vn -af "aresample=44100:async=1000:min_hard_comp=0.01:first_pts=0,apad" -t $VD -ac 2 -ar 44100 mix.wav
+          echo "partes=$(python3 partes.py cortar mix.wav 180)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with: { name: audio, path: "mix.wav\ntrozos/", retention-days: 1, compression-level: 1 }
+  video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy: { matrix: { k: [0, 1, 2, 3, 4] } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: for n in 1 2 3 4; do sudo timeout -k 5 120 apt-get update -qq; sudo timeout -k 5 150 apt-get install -y -qq ffmpeg && break; done
+      - run: |   # cada runner lee TODO el maestro a 24 fps fijos y codifica solo sus cuadros: los cortes caen exactos (múltiplos de 48)
+          P() { python3 -c "import json;print(json.load(open('params.json'))['$1'])"; }; K=${{ matrix.k }}
+          for n in 1 2 3 4 5; do timeout -k 5 400 gh release download "$(P maestro)" -R "$GITHUB_REPOSITORY" -p "$(P mp4)" -O m.mp4 --clobber && break; sleep $((n*8)); done
+          VD=$(ffprobe -v error -select_streams v:0 -show_entries stream=duration -of csv=p=0 m.mp4)
+          R=$(python3 -c "L=int($VD*24/5/48+1)*48;k=$K;print(f'start_frame={k*L}'+('' if k==4 else f':end_frame={(k+1)*L}'))")
+          ffmpeg -v warning -y -reinit_filter 0 -i m.mp4 -map 0:v -vf "fps=24,trim=$R,setpts=PTS-STARTPTS,scale=out_range=limited:out_color_matrix=bt709,format=yuv420p"             -color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709             -c:v libx264 -preset faster -crf 20 -maxrate 5M -bufsize 10M -g 48 -keyint_min 48 -sc_threshold 0 -x264-params open-gop=0 -fps_mode passthrough -video_track_timescale 12288 v$K.mp4
+      - uses: actions/upload-artifact@v4
+        with: { name: "video-${{ matrix.k }}", path: "v*.mp4", retention-days: 1, compression-level: 0 }
+  sep:
+    needs: prep
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy: { matrix: { t: "${{ fromJSON(needs.prep.outputs.partes) }}" } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: audio }
+      - run: |
+          ins() { timeout -k 5 100 pip install -q --timeout 15 --retries 2 "$@"; }   # 07-dic: un runner quedó 18 min colgado instalando
+          for n in 1 2 3 4 5; do ins torch torchaudio --index-url https://download.pytorch.org/whl/cpu && break; done
+          for n in 1 2 3 4 5; do ins demucs soundfile numpy && break; done
+          for n in 1 2 3 4; do timeout -k 5 300 python3 separar.py trozos/${{ matrix.t }}.wav && break; sleep 5; done; test -s sep/htdemucs/${{ matrix.t }}/no_vocals.wav
+      - uses: actions/upload-artifact@v4
+        with: { name: "sep-${{ matrix.t }}", path: sep/htdemucs/, retention-days: 1, compression-level: 1 }
+  fin:
+    needs: [video, sep]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: audio }
+      - uses: actions/download-artifact@v4
+        with: { pattern: "video-*", merge-multiple: true }
+      - uses: actions/download-artifact@v4
+        with: { pattern: "sep-*", path: partes_sep }
+      - run: |
+          for n in 1 2 3 4; do sudo timeout -k 5 120 apt-get update -qq; sudo timeout -k 5 150 apt-get install -y -qq ffmpeg jq && break; done; pip install -q soundfile numpy
+          P() { python3 -c "import json;print(json.load(open('params.json'))['$1'])"; }; S=$(P slug); D=$(P destino)
+          for k in 0 1 2 3 4; do echo "file 'v$k.mp4'"; done > v.txt; ffmpeg -v error -y -f concat -safe 0 -i v.txt -c copy -video_track_timescale 12288 v.mp4
+          ffprobe -v error -select_streams v:0 -show_entries packet=pts -of csv=p=0 v.mp4 | tr -d ',' | sort -n > pts.txt
+          python3 -c "
+          import soundfile as sf; p=[int(x) for x in open('pts.txt') if x.strip()]; d={b-a for a,b in zip(p,p[1:])}; t=sf.info('mix.wav').duration; print('cuadros',len(p),'saltos',d,'video',len(p)/24,'audio',t); assert d=={512} and abs(len(p)/24-t)<.1"
+          python3 partes.py unir partes_sep mix.wav; python3 remix.py
+          M=$(ffmpeg -hide_banner -i remix.wav -af loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json -f null - 2>&1 | sed -n '/^{/,/^}/p'); echo "$M"
+          II=$(echo "$M" | jq -r .input_i); TP=$(echo "$M" | jq -r .input_tp); LR=$(echo "$M" | jq -r .input_lra); TH=$(echo "$M" | jq -r .input_thresh); OF=$(echo "$M" | jq -r .target_offset)
+          ffmpeg -v warning -y -i v.mp4 -i remix.wav -map 0:v -map 1:a -c:v copy -af "loudnorm=I=-16:TP=-1.5:LRA=11:measured_I=$II:measured_TP=$TP:measured_LRA=$LR:measured_thresh=$TH:offset=$OF:linear=true,aresample=48000" \
+            -c:a aac -b:a 192k -ar 48000 -ac 2 -movflags +faststart ${S}_entrega.mp4
+          ffprobe -v error -show_entries stream=codec_type,duration,pix_fmt,color_range,color_space -of csv=p=0 ${S}_entrega.mp4
+          ffmpeg -hide_banner -i ${S}_entrega.mp4 -vn -af ebur128 -f null - 2>&1 | grep -A2 "Integrated" | head -3
+          sha256sum ${S}_entrega.mp4 | tee ${S}_entrega.sha256
+          gh release view "$D" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$D" -R "$GITHUB_REPOSITORY" --title "$D" --notes "entrega" || true
+          for n in 1 2 3 4 5; do gh release upload "$D" ${S}_entrega.mp4 ${S}_entrega.sha256 -R "$GITHUB_REPOSITORY" --clobber && break; sleep $((n*10)); done
+  limpiar:
+    needs: [fin]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: git push origin --delete "$GITHUB_REF_NAME" || true
