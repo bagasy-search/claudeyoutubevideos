@@ -1,0 +1,25 @@
+# Retoca SOLO el audio de un maestro ya armado (video copiado bit a bit). params.json: {"slug","rel","filtro"}
+name: fab_audio
+on:
+  push:
+    branches: ['fabaudio-*']
+permissions: { contents: write }
+env: { GH_TOKEN: "${{ github.token }}" }
+jobs:
+  audio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: for n in 1 2 3 4 5 6 7 8; do sudo timeout -k 5 120 apt-get update -qq; sudo timeout -k 5 150 apt-get install -y -qq ffmpeg && break; done
+      - run: |
+          set -e
+          P() { python3 -c "import json;print(json.load(open('params.json'))['$1'])"; }; S=$(P slug); REL=$(P rel); P filtro > filtro.txt
+          for n in 1 2 3; do gh release download "$REL" -R "$GITHUB_REPOSITORY" -p "$S.mp4" -p "$S.sha256" -p "${S}_clips_dur.json" -D in --clobber && break; sleep $((n*10)); done
+          (cd in && sha256sum -c "$S.sha256")
+          DUR=$(ffprobe -v error -select_streams v -show_entries stream=duration -of csv=p=0 "in/$S.mp4")
+          ffmpeg -v error -y -i "in/$S.mp4" -map 0:v -map 0:a -af "$(cat filtro.txt),apad" -t "$DUR" -c:v copy -video_track_timescale 12288 -c:a aac -b:a 256k -ar 48000 -movflags +faststart "$S.mp4"
+          for f in "in/$S.mp4" "$S.mp4"; do ffmpeg -v error -i "$f" -map 0:v -c copy -f md5 -; done | tee v.txt; [ "$(sort -u v.txt | wc -l)" = 1 ]
+          ffprobe -v error -show_entries stream=codec_type,duration,nb_frames -of csv=p=0 "$S.mp4"
+          ffmpeg -v error -y -i "$S.mp4" -vn -ac 1 -ar 16000 -b:a 48k "${S}_16k.mp3"; sha256sum "$S.mp4" > "$S.sha256"
+          for n in 1 2 3 4 5; do gh release upload "$REL" "$S.mp4" "${S}_16k.mp3" "$S.sha256" -R "$GITHUB_REPOSITORY" --clobber && exit 0; sleep $((n*15)); done; exit 8
