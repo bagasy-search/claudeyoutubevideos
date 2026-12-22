@@ -1,0 +1,1 @@
+{"slug": "rosa_cafe", "rel": "rosa_kling", "filtro": "asetnsamples=n=480:p=0,volume=volume='pow(10,0.25*(clip(min((t-3951.45)/0.15,(3954.2-t)/0.15),0,1)))':eval=frame"}
