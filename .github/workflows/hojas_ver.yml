@@ -1,0 +1,25 @@
+# Hojas para mirar una novela apenas está armada, sin esperar el control de audio (23-dic). Rama hojasver-*; params.json: {"n":[...]}
+name: hojas_ver
+on: { push: { branches: ['hojasver-*'] } }
+permissions: { contents: write }
+env: { GH_TOKEN: "${{ github.token }}" }
+jobs:
+  lista:
+    runs-on: ubuntu-latest
+    outputs: { n: "${{ steps.x.outputs.n }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - id: x
+        run: echo "n=$(python3 -c "import json;print(json.dumps(json.load(open('params.json'))['n']))")" >> $GITHUB_OUTPUT
+  hojas:
+    needs: lista
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy: { fail-fast: false, matrix: { n: "${{ fromJson(needs.lista.outputs.n) }}" } }
+    steps:
+      - run: for k in 1 2 3 4; do sudo timeout -k 5 120 apt-get update -qq; sudo timeout -k 5 150 apt-get install -y -qq ffmpeg && break; done
+      - run: |
+          n=${{ matrix.n }}; U=https://github.com/$GITHUB_REPOSITORY/releases/download/maestro-$n
+          for k in $(seq 20); do curl -sfL -o v.mp4 $U/$n.mp4 && [ -s v.mp4 ] && break; sleep 30; done; curl -sfL -o "${n}_ver_dur.json" "$U/${n}_clips_dur.json"
+          mkdir h; ffmpeg -v error -i v.mp4 -an -vf "fps=1/1.5,scale=380:214,tile=5x6" -q:v 4 h/plano_%03d.jpg; tar cf "${n}_ver.tar" -C h .
+          for k in $(seq 20); do gh release upload hojas-ver "${n}_ver.tar" "${n}_ver_dur.json" -R "$GITHUB_REPOSITORY" --clobber && break; sleep 20; done
