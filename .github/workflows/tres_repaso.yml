@@ -1,0 +1,43 @@
+name: tres_repaso
+on: { push: { branches: ['repaso17-*'] } }
+permissions: { contents: write, actions: read }
+env: { GH_TOKEN: "${{ github.token }}" }
+jobs:
+  lista:
+    runs-on: ubuntu-latest
+    outputs: { e: "${{ steps.x.outputs.e }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - id: x
+        run: echo "e=$(cat escenas.json)" >> $GITHUB_OUTPUT
+  escena:
+    needs: lista
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy: { fail-fast: false, matrix: { e: "${{ fromJSON(needs.lista.outputs.e) }}" } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: for n in 1 2 3 4; do sudo timeout -k 5 120 apt-get update -qq; sudo timeout -k 5 150 apt-get install -y -qq ffmpeg && break; done; pip install -q numpy
+      - run: |
+          mkdir -p clips; E=${{ matrix.e }}
+          for i in $(grep -oE '[0-9]{2}_[0-9]{2}' cortes/$E.txt | sort -u); do for n in 1 2 3 4 5; do curl -sfL --max-time 200 -o clips/$i.mp4 "https://github.com/$GITHUB_REPOSITORY/releases/download/$(cat rel.txt)/$i.mp4" && [ -s clips/$i.mp4 ] && break; sleep $((n*5)); done; [ -s clips/$i.mp4 ] || { echo "::error::falta $i"; exit 7; }; done
+          python3 armar_escena.py . cortes/$E.txt esc_$E.mp4 | tee esc_$E.log; grep -q bien esc_$E.log
+      - uses: actions/upload-artifact@v4
+        with: { name: "esc-${{ matrix.e }}", path: "esc_*", retention-days: 2, compression-level: 0 }
+  fin:
+    needs: escena
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: for n in 1 2 3 4; do sudo timeout -k 5 120 apt-get update -qq; sudo timeout -k 5 150 apt-get install -y -qq ffmpeg && break; done
+      - uses: actions/download-artifact@v4
+        with: { pattern: "esc-*", merge-multiple: true, run-id: 52241387200, github-token: "${{ github.token }}" }
+      - uses: actions/download-artifact@v4
+        with: { pattern: "esc-*", merge-multiple: true }
+      - run: |
+          curl -sfL -o esc_01.mp4 "https://github.com/$GITHUB_REPOSITORY/releases/download/$(cat rel.txt)/escena1_v3.mp4"
+          python3 unir_fin.py
+          S=$(cat slug.txt); ffmpeg -v error -y -i $S.mp4 -vn -ac 1 -ar 16000 -b:a 32k ${S}_16k.mp3; sha256sum $S.mp4 > $S.sha256
+          gh release view maestro-$S >/dev/null 2>&1 || gh release create maestro-$S --title maestro-$S --notes maestro
+          gh release upload maestro-$S $S.mp4 ${S}_16k.mp3 $S.sha256 dur.json --clobber
