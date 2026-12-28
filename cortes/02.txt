@@ -1,0 +1,7 @@
+# escena 2 con Muse 2 (02_51 = 02a, 02_52 = 02b, 02_53 = 02c)
+voz 02_51 0.00 27.70 | 02_51 fijo   # después la última frase suena otra vez sobre Siki callada
+voz 02_52 0.00 20.45 | 02_52 fijo   # la fiesta suena dos veces
+voz 02_52 21.45 22.35 | 02_52 bajo fijo
+voz 02_52 25.20 29.00 | 02_52 fijo   # fuera lo de don Octavio: lo decía Siki en lugar de Simón
+voz 02_53 0.20 5.48 | 02_53 rec:0.0,0.0,0.55   # más cerca: no se ve la cantimplora que ya colgó
+voz 02_53 5.52 28.80 | 02_53
