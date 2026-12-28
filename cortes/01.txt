@@ -1,0 +1,28 @@
+fondo 01_09 2.0 9.0 -37   # la plaza, pareja, debajo de toda la escena
+voz 01_01 0.10 8.15 | 01_01
+voz 01_02 0.45 3.20 | 01_02
+voz 01_03 0.70 6.00 | 01_03
+voz 01_02 4.95 9.10 | 01_02
+voz 01_04 0.10 3.45 | 01_04
+voz 01_04 4.05 5.75 | 01_07 5.15 rec:0.12,0.0,0.55   # Simón lo oye y calla
+voz 01_05 0.30 3.30 | 01_05 bajo   # el agua cae
+voz 01_06 1.40 3.40 | 01_05 3.40
+voz 01_06 4.40 9.50 | 01_06
+voz 01_08 0.20 2.30 | 01_08
+voz 01_07 0.70 8.75 | 01_07
+voz 01_08 2.30 3.30 | 01_08 bajo   # le devuelve la cantimplora
+voz 01_08 5.45 7.05 | 01_07 8.40   # Simón baja la cabeza
+voz 01_08 7.80 9.20 | 01_09 0.00   # llega la abuela
+voz 01_09 1.40 4.60 | 01_09 bajo
+voz 01_10 0.00 3.25 | 01_10 rec:0.0,0.04,0.78        # ofrece la moneda
+voz 01_10 3.28 6.70 | 01_11 1.03 rec:0.0,0.05,0.88   # Octavio se sacude la manga mientras ella habla
+voz 01_11 4.45 8.00 | 01_11 rec:0.0,0.05,0.88   # la abuela escucha
+voz 01_12 1.20 5.90 | 01_12
+voz 01_13 1.60 6.80 | 01_13 bajo
+voz 01_14 0.20 5.55 | 01_14 rec:0.11,0.0,0.89
+voz 01_14 5.55 7.55 | 01_13 6.80
+voz 01_14 7.55 8.60 | 01_14 rec:0.11,0.0,0.89
+voz 01_15 1.00 2.75 | 01_17 0.10   # la cantimplora pasa a sus manos, de cerca
+voz 01_15 5.05 8.00 | 01_15 rec:0.15,0.0,0.62
+voz 01_16 0.30 5.80 | 01_16 bajo   # bebe y encuentra la abolladura
+voz 01_16 5.85 9.95 | 01_16
