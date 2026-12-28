@@ -1,0 +1,4 @@
+# escena 2 con Muse 2 (51=02a 52=02b 53=02c)
+voz 02_51 0.10 29.85 | 02_51 fijo
+voz 02_52 0.60 28.40 | 02_52 fijo   # después don Chuy vuelve a salir: fuera
+voz 02_53 0.00 29.85 | 02_53 fijo
