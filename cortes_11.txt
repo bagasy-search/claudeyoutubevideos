@@ -1,0 +1,7 @@
+# Escena 11 · la cocina, jueves de madrugada. Muse 2 y el final de Meta.
+voz 11_91 0.10 6.57 | 11_91
+voz 11_91 7.32 27.60 | 11_91
+voz 11_08 1.4 6.0 | 11_08
+voz 11_09 0.0 2.4 | 11_09
+voz 11_10 3.6 8.4 | 11_10
+voz 11_11 0.0 3.4 | 11_11
