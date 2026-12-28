@@ -1,0 +1,3 @@
+cuadro inicio 19864 827.689697
+cuadro fin 19893 828.898031
+total 24221 primero 0.020996
