@@ -1,0 +1,12 @@
+name: apa_fondo
+on: { push: { branches: ['apafon-*'] } }
+permissions: { contents: write }
+env: { GH_TOKEN: "${{ github.token }}" }
+jobs:
+  f:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: for n in 1 2 3 4; do sudo timeout -k 5 120 apt-get update -qq; sudo timeout -k 5 150 apt-get install -y -qq ffmpeg && break; done; pip install -q numpy pillow "rembg[cpu]"
+      - run: bash corre.sh && for n in 1 2 3; do gh release upload $(cat rel.txt) sale/* --clobber && break; sleep 9; done
