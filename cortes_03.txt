@@ -1,0 +1,5 @@
+voz 03a 0 16.3 | 03a
+voz 03a 16.4 23.0 | 03a izq88 techo
+voz 03a 23.1 30 | 03a
+voz 03b2 0 28.6 | 03b2
+mudo 03b2 28.6 30 | 03b2
