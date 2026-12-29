@@ -1,0 +1,33 @@
+name: apache_en
+on: { push: { branches: ['apacheen-*'] } }
+permissions: { contents: write }
+env: { GH_TOKEN: "${{ github.token }}" }
+jobs:
+  escena:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy: { fail-fast: false, matrix: { e: ['01','02','03','04','05','06','07','08','09','10','11','12','13'] } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: for n in 1 2 3 4; do sudo timeout -k 5 120 apt-get update -qq; sudo timeout -k 5 150 apt-get install -y -qq ffmpeg && break; done; pip install -q numpy
+      - run: |
+          mkdir -p clips; E=${{ matrix.e }}
+          for i in $(grep -oE '\b[0-9]{2}_[0-9]{2}[a-z]*' cortes/$E.txt | sort -u); do for n in 1 2 3 4 5; do timeout 200 gh release download "$(cat rel.txt)" -p "$i.mp4" -D clips --clobber && [ -s clips/$i.mp4 ] && break; sleep $((n*5)); done; [ -s clips/$i.mp4 ] || { echo "::error::falta $i"; exit 7; }; done
+          true
+          python3 armar_escena.py . cortes/$E.txt v_$E.mp4 | tee esc_$E.log; grep -q bien esc_$E.log; python3 mezcla.py . cortes/$E.txt v_$E.mp4 esc_$E.mp4 esc_$E.log; [ -s esc_$E.mp4 ]
+      - uses: actions/upload-artifact@v4
+        with: { name: "esc-${{ matrix.e }}", path: "esc_*", retention-days: 2, compression-level: 0 }
+  fin:
+    needs: escena
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: for n in 1 2 3 4; do sudo timeout -k 5 120 apt-get update -qq; sudo timeout -k 5 150 apt-get install -y -qq ffmpeg && break; done
+      - uses: actions/download-artifact@v4
+        with: { pattern: "esc-*", merge-multiple: true }
+      - run: |
+          python3 unir_fin.py
+          S=$(cat slug.txt); ffmpeg -v error -y -i $S.mp4 -vn -ac 1 -ar 16000 -b:a 32k ${S}_16k.mp3; sha256sum $S.mp4 > $S.sha256
+          gh release view maestro-$S >/dev/null 2>&1 || gh release create maestro-$S --draft --title maestro-$S --notes maestro
+          gh release upload maestro-$S $S.mp4 ${S}_16k.mp3 $S.sha256 dur.json --clobber
