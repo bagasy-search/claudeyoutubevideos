@@ -1,0 +1,3 @@
+rebozo_ampm2 duena_rebozo
+tacon_ampm2 duena_tacon
+tierra_ampm2 duena_tierra
