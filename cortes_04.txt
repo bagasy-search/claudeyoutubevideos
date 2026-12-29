@@ -1,0 +1,5 @@
+voz 04_91 0 30 | 04_91
+voz 04_92 0 30 | 04_92
+voz 04_93 0 10.0 | 04_93 eq:gamma=.95:saturation=.85 #fijo
+voz 04_93 10.05 20.0 | 04_93 eq:gamma=1.35:saturation=.8:gamma_b=.9:gamma_r=1.1 #fijo
+voz 04_93 20.05 27.5 | 04_93 #fijo
