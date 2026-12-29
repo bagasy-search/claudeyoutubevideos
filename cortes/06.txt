@@ -1,0 +1,8 @@
+voz 06_01 0.00 9.95 | 06_01 fijo
+voz 06_02 0.00 5.05 | 06_02 fijo
+voz 06_03 0.45 9.60 | 06_03 fijo
+voz 06_02 5.15 9.90 | 06_02 fijo   # «No. Eso no. Máteme mejor»: va después de la amenaza
+voz 06_44 0.90 9.00 | 06_44 0.90 fijo luego:2.35:06_01:4.15   # después la pared se ponía roja: sigue el plano general
+voz 06_05 1.60 9.20 | 06_05 fijo
+voz 06_46 1.30 7.15 | 06_46 1.30 fijo luego:1.15:06_07:0.00   # igual: siguen las manos con el barrilito
+voz 06_07 4.75 8.20 | 06_07 bajo fijo
