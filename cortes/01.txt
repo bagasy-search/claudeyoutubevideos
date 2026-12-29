@@ -1,0 +1,6 @@
+# escena 1 con Muse 2
+voz 01_51 0.40 29.40 | 01_51 fijo
+voz 01_52 0.10 10.20 | 01_52 fijo
+voz 01_52 10.25 11.95 | 01_52 bajo fijo
+voz 01_52 13.30 15.20 | 01_52 rec:0.2,0.14,0.78 bajo fijo   # se saltea el salto raro del caballo
+voz 01_52 15.25 29.85 | 01_52 fijo
