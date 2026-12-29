@@ -1,0 +1,4 @@
+voz 07_51 0.00 29.95 | 07_51 fijo
+voz 07_52 0.00 29.95 | 07_52 fijo
+voz 07_53 0.00 14.70 | 07_53 fijo   # v2: pregunta mal dicha de Lalo fuera
+voz 07_53 17.55 29.95 | 07_53 fijo
