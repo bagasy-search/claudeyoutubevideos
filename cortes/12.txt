@@ -1,0 +1,3 @@
+voz 12_51 0.00 22.95 | 12_51 fijo luego:21.2:12_51:26.35   # v2: al sacarse el sombrero el vecino cambia de cara; se ve a Goyén escuchando
+voz 12_51 23.90 25.55 | 12_51 28.10 fijo
+voz 12_52 0.00 29.95 | 12_52 fijo
