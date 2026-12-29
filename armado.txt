@@ -1,0 +1,41 @@
+# El Forastero · La trenza en las manos · decidido a mano clip por clip
+01a 0 - fondo=13d,15.7,17.8,-46
+01b 0 - pon=10.45,12.55,01b,22.95 fondo=13d,15.7,17.8,-46
+01c 0 - fondo=13d,15.7,17.8,-47
+02a 0 - fondo=tono,-50
+02b 0 - fondo=tono,-50
+03a 0 - fondo=tono,-52
+03b 0 - fondo=tono,-52
+03c 0 - fondo=tono,-52
+04a 0 - fondo=tono,-52
+04b 0 - fondo=tono,-52
+05a 0 - recorte=0.0125,0,0.975 fondo=tono,-51
+05b 0 - recorte=0.0125,0,0.975 fondo=tono,-51
+05c 0 - recorte=0.0125,0,0.975 fondo=tono,-51
+06a 0 - fondo=tono,-52
+06b 0 - fondo=tono,-52
+06c 0 - fondo=tono,-52
+06d 0 - fondo=tono,-52
+07a 0 - fondo=tono,-52
+08a 0 - cta=13.6 fondo=tono,-50
+08b 0 29.35 fondo=tono,-50
+09a 0 - recorte=0.0125,0,0.975 fondo=tono,-52
+10a 0 - fondo=tono,-52
+10b 0 - fondo=tono,-52
+10c 0 - fondo=tono,-52
+10d2 0 28.9 fondo=tono,-52
+11a 0 - fondo=tono,-52
+12a 0 - fondo=tono,-52
+12b 0 - fondo=tono,-52
+13a 0 - fondo=13d,15.7,17.8,-47
+13b 0 - recorte=0.0125,0,0.975 fondo=13d,15.7,17.8,-47
+13c 0 - fondo=13d,15.7,17.8,-46
+13d 0 - recorte=0.0125,0,0.975 fondo=13d,15.7,17.8,-47
+13e 0 - fondo=13d,15.7,17.8,-47
+13f 0 - fondo=13d,15.7,17.8,-47
+13g 0 - fondo=13d,15.7,17.8,-49
+13h 0 - fondo=13d,15.7,17.8,-49
+13i 0 - fondo=13d,15.7,17.8,-49
+14a 0 - fondo=tono,-50
+14b 0 - fondo=tono,-51
+14c 0 - fondo=tono,-50
