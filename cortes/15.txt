@@ -1,0 +1,6 @@
+voz 15a 0 29.9 | 15a
+voz 15b 0 29.9 | 15b
+voz 15c 0 28.2 | 15c
+voz 15c 28.2 29.9 v-30 | 15c   # frase inventada: Tobías abre la boca y no dice nada
+voz 15d 0 29.9 | 15d
+# fondo: 15a 12.4 17.2
