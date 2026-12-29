@@ -1,0 +1,4 @@
+novia_mapa novia_mapa
+novia_maestra novia_maestra
+novia_monedas novia_monedas
+novia_cartero novia_cartero
