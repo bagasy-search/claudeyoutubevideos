@@ -1,0 +1,4 @@
+voz 01a 0 24.6 | 01a
+voz 01b 0 23.25 | 01b
+voz 01b 23.25 27.1 | 01a 25.5   # tapa la cara equivocada de Zarco con don Abundio
+voz 01b 27.1 29.9 | 01b

@@ -1,0 +1,5 @@
+voz 12a 0 29.2 | 12a
+voz 12b 0 29.9 | 12b
+voz 12c 0 27.4 | 12c
+voz 12c 27.4 29.9 | 12c 25.0   # la voz sigue; tapa el fondo gris de estudio
+# fondo: 12a 25.1 27.0
