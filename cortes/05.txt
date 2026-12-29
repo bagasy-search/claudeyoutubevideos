@@ -1,0 +1,5 @@
+voz 05_51 0.00 29.95 | 05_51 fijo
+voz 05_52 0.00 12.50 | 05_52 fijo luego:10.0:05_52:9.0:0.53,0,0.46   # v3: otro Andrés; se ve a doña Blanca
+voz 05_52 12.50 18.80 | 05_52 rec:0.385,0,0.6 fijo   # v3: cerrado sobre don Evaristo, sin el otro muchacho
+voz 05_52 18.80 29.95 | 05_52 fijo
+voz 05_53 0.00 29.95 | 05_53 fijo
