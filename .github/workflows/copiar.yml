@@ -1,0 +1,15 @@
+name: m2_copiar
+on: {push: {branches: ["m2copiar-*"]}}
+permissions: {contents: write}
+jobs:
+  c:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env: {GH_TOKEN: "${{ github.token }}", R: "${{ github.repository }}"}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -e; while read -r S C; do rm -rf t; mkdir t; gh release download "maestro-$S" -R $R -p "$S.mp4" -p "$S.sha256" -D t
+          (cd t; sha256sum -c "$S.sha256"; [ "$S" = "$C" ] || mv "$S.mp4" "$C.mp4")
+          gh release view "$C" -R $R >/dev/null 2>&1 || gh release create "$C" -R $R --title "$C" --draft --notes "maestro para la compuerta"
+          for n in 1 2 3 4 5 6; do gh release upload "$C" "t/$C.mp4" -R $R --clobber && break; sleep 30; done; done < lista.txt
