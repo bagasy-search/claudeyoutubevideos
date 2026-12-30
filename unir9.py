@@ -1,0 +1,56 @@
+# EN EL FARM. unir9.py norm <k> <n> | fin.  Copia propia de sanan9 basada en montaje/farm/unir.py: trozos de tomas de 10 s, con la voz de una toma sobre la imagen de otra si hace falta.
+# orden.json: [{"id","escena","cv":clip de la voz,"h","e","ci":clip de la imagen,"x":segundo de la imagen,"rc":"izq88"|"" ,"muda":bool}]   tars.json: {clip: paquete}
+import json,os,sys,glob,subprocess,tarfile
+import numpy as np
+O=json.load(open('orden.json'));T=json.load(open('tars.json'));P=json.load(open('params.json'));R=os.environ['GITHUB_REPOSITORY']
+sh=lambda *a:subprocess.run(a,check=True)
+def dur(f,sel): return float(subprocess.check_output(['ffprobe','-v','error','-select_streams',sel,'-show_entries','stream=duration','-of','csv=p=0',f]).decode().split()[0])
+def fin_palabra(p,e):   # no corta una palabra: busca la pausa mas cercana despues del corte, hasta 0,5 s
+    x=np.frombuffer(subprocess.run(['ffmpeg','-v','error','-i',p,'-ac','1','-ar','8000','-f','f32le','-'],capture_output=True).stdout,'f4');n=len(x)//160
+    v=np.sqrt((x[:n*160].reshape(n,160)**2).mean(1))+1e-6;piso=np.percentile(v,15);u=piso+.12*(np.percentile(v,92)-piso);i=int(e*50)
+    for j in range(max(i-2,0),min(i+26,n-3)):
+        if (v[j:j+4]<u).all(): return max(e,j/50+.05)
+    return e
+if sys.argv[1]=='norm':
+    k,N=int(sys.argv[2]),int(sys.argv[3]);L=[x for i,x in enumerate(O) if i*N//len(O)==k];D={};os.makedirs('n',exist_ok=True);os.makedirs('clips',exist_ok=True)
+    if not L: json.dump({},open(f'dur_{k}.json','w'));sys.exit()
+    for t in sorted({T[c] for x in L for c in (x['cv'],x['ci'])}):
+        for n in range(8):
+            if subprocess.run(['gh','release','download',P['respaldo'],'-R',R,'-p',t,'--clobber']).returncode==0: break
+            subprocess.run(['sleep',str(10*(n+1))])
+        with tarfile.open(t) as F:
+            for c in {c for x in L for c in (x['cv'],x['ci']) if T[c]==t}: open(f'clips/{c}.mp4','wb').write(F.extractfile(c+'.mp4').read())
+        os.remove(t)
+    CAP=min(8000,int(1700*8*1000/(P['seg']+60))-256)
+    for x in L:
+        pa=f"clips/{x['cv']}.mp4";pv=f"clips/{x['ci']}.mp4";h,e=x['h'],x['e'];tope=dur(pa,'v')-.04
+        if not x.get('muda') and not x.get('fijo'): e=fin_palabra(pa,e)
+        e=min(e,tope);nf=max(round((e-h)*24),8);d=nf/24;xi=min(max(x['x'],0),max(dur(pv,'v')-d,0))
+        g=0.
+        if not x.get('muda'):
+            a=subprocess.run(['ffmpeg','-hide_banner','-ss',f'{h:.3f}','-t',f'{d:.3f}','-i',pa,'-vn','-af','loudnorm=print_format=json','-f','null','-'],capture_output=True,text=True).stderr
+            try: g=max(-10,min(12,-18-float(json.loads(a[a.rindex('{'):a.rindex('}')+1])['input_i'])))
+            except Exception: g=0.
+        rc=x.get('rc') or '';z=int(rc[3:])/100 if rc else 1;lado='iw-ow' if rc[:3]=='der' else '0';o=f"n/{x['id']}.mov"
+        sh('ffmpeg','-v','error','-y','-ss',f'{xi:.3f}','-t',f'{d+.3:.3f}','-i',pv,'-ss',f'{h:.3f}','-t',f'{d+.2:.3f}','-i',pa,'-map','0:v','-map','1:a',
+           '-vf',f'crop=iw*{z}:ih*{z}:{lado}:(ih-oh)*0.3,scale=1280:720,fps=24,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop=12,trim=end_frame={nf},setpts=PTS-STARTPTS',
+           '-af',f'aresample=48000,aformat=channel_layouts=stereo,volume={g:.2f}dB,alimiter=limit=.9:level=0,apad,atrim=end_sample={nf*2000},asetpts=N/SR/TB,afade=t=in:d=0.02,afade=t=out:st={d-.04:.3f}:d=0.04',
+           '-c:v','libx264','-preset','medium','-crf','18','-maxrate',f'{CAP}k','-bufsize',f'{CAP}k','-r','24','-g','48','-keyint_min','48','-sc_threshold','0','-bf','0','-profile:v','high','-pix_fmt','yuv420p',
+           '-color_range','tv','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709','-video_track_timescale','12288','-c:a','pcm_s16le','-ar','48000',o)
+        D[x['id']]=[round(nf/24,4),round(h,3)]
+    open(f'n{k}.txt','w').write(''.join(f"file 'n/{x['id']}.mov'\n" for x in L))
+    sh('ffmpeg','-v','error','-y','-f','concat','-safe','0','-i',f'n{k}.txt','-c','copy',f'parte_{k}.mov');json.dump(D,open(f'dur_{k}.json','w'));print('parte',k,len(L),'trozos')
+else:
+    D={}
+    for f in glob.glob('dur_*.json'): D.update(json.load(open(f)))
+    F=sorted(glob.glob('parte_*.mov'),key=lambda p:int(p.split('_')[1][:-4]));open('p.txt','w').write(''.join(f"file '{p}'\n" for p in F))
+    sh('ffmpeg','-v','error','-y','-f','concat','-safe','0','-i','p.txt','-c','copy','todo.mov');t=0;C=[]
+    for x in O: C.append([round(t,3),round(t+D[x['id']][0],3),x['id'],x['escena'],'',None,D[x['id']][1]]);t+=D[x['id']][0]
+    vd=dur('todo.mov','v')
+    if abs(vd-t)>.3: raise SystemExit(f'la suma no da: {vd} contra {t}')
+    json.dump({'clips':C,'dur':round(t,3)},open('clips_dur.json','w'));json.dump([c[0] for c in C[1:]],open('uniones.json','w'));sh('python3','puentes.py','todo.mov','voz.wav','uniones.json')
+    a=subprocess.run(['ffmpeg','-hide_banner','-i','voz.wav','-af','loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json','-f','null','-'],capture_output=True,text=True).stderr;m=json.loads(a[a.rindex('{'):a.rindex('}')+1])
+    ln=f"loudnorm=I=-16:TP=-1.5:LRA=11:measured_I={m['input_i']}:measured_TP={m['input_tp']}:measured_LRA={m['input_lra']}:measured_thresh={m['input_thresh']}:offset={m['target_offset']}:linear=true,aresample=48000,apad"
+    sh('ffmpeg','-v','error','-y','-i','todo.mov','-i','voz.wav','-map','0:v','-map','1:a','-af',ln,'-t',f'{vd:.3f}','-c:v','copy','-video_track_timescale','12288','-c:a','aac','-b:a','256k','-ar','48000','-movflags','+faststart','m.mp4')
+    if abs(dur('m.mp4','v')-dur('m.mp4','a'))>.3: raise SystemExit('imagen y sonido no miden igual')
+    print('maestro',round(vd/60,2),'min',len(C),'trozos')
